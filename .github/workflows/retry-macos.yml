@@ -13,19 +13,20 @@ permissions:
 
 jobs:
   rerun:
-    if: github.event.workflow_run.conclusion == 'cancelled'
+    if: github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     steps:
-      - name: Re-run the cancelled run (max 8 attempts)
+      - name: Re-run only if a macOS job was cancelled (no machine acquired)
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
+          cancelled=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" --jq '[.jobs[] | select(.name | test("macos"; "i")) | select(.conclusion == "cancelled")] | length')
           attempt=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json attemptNumber --jq .attemptNumber)
-          echo "run $RUN_ID attempt $attempt"
-          if [ "$attempt" -lt 8 ]; then
+          echo "run $RUN_ID attempt $attempt cancelled-macos-jobs $cancelled"
+          if [ "$cancelled" -gt 0 ] && [ "$attempt" -lt 8 ]; then
             gh run rerun "$RUN_ID" --repo "$GITHUB_REPOSITORY"
             echo "re-queued"
           else
-            echo "attempt limit reached, stopping"
+            echo "not re-queued"
           fi
