@@ -22,7 +22,7 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           cancelled=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" --jq '[.jobs[] | select(.name | test("macos"; "i")) | select(.conclusion == "cancelled")] | length')
-          attempt=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json attemptNumber --jq .attemptNumber)
+          attempt=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json attempt --jq .attempt)
           echo "run $RUN_ID attempt $attempt cancelled-macos-jobs $cancelled"
           if [ "$cancelled" -gt 0 ] && [ "$attempt" -lt 8 ]; then
             gh run rerun "$RUN_ID" --repo "$GITHUB_REPOSITORY"
