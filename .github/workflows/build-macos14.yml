@@ -1,0 +1,34 @@
+name: Build wool-collector (macOS 14 Sonoma)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-macos14.yml"
+
+jobs:
+  build-macos14:
+    name: Build on macos-14
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Smoke test
+        run: |
+          python -m py_compile collector.py
+          python -c "import collector; print('feeds:', len(collector.FEEDS))"
+      - name: Install PyInstaller
+        run: pip install pyinstaller
+      - name: Build single-file executable
+        run: pyinstaller --onefile --name wool-collector collector.py
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wool-collector-macos14
+          path: dist/*
+          retention-days: 90
