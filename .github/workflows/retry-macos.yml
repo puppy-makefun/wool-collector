@@ -1,0 +1,31 @@
+name: Auto-retry macOS builds
+
+on:
+  workflow_run:
+    workflows:
+      - "Build wool-collector (Windows / macOS / Linux)"
+      - "Build wool-collector (macOS Intel)"
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion == 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run the cancelled run (max 8 attempts)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          attempt=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json attemptNumber --jq .attemptNumber)
+          echo "run $RUN_ID attempt $attempt"
+          if [ "$attempt" -lt 8 ]; then
+            gh run rerun "$RUN_ID" --repo "$GITHUB_REPOSITORY"
+            echo "re-queued"
+          else
+            echo "attempt limit reached, stopping"
+          fi
