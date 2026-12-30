@@ -5,6 +5,7 @@ on:
     workflows:
       - "Build wool-collector (Windows / macOS / Linux)"
       - "Build wool-collector (macOS Intel)"
+      - "Build wool-collector (macOS ARM64)"
     types: [completed]
     branches: [main]
 
