@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "collector.py"
       - ".github/workflows/build-macos14.yml"
 
 jobs:

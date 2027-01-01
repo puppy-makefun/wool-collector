@@ -23,10 +23,10 @@ def db():
     c.execute("CREATE TABLE IF NOT EXISTS items(id TEXT PRIMARY KEY, source TEXT, title TEXT, link TEXT, seen INTEGER)")
     return c
 
-def fetch(url):
+def fetch(url, cap=512_000):
     req = urllib.request.Request(url, headers={"User-Agent": "wool-collector/1.0 (personal RSS reader)"})
     with urllib.request.urlopen(req, timeout=20) as r:
-        return r.read(512_000)  # hard cap: text only, protects 10GB/mo
+        return r.read(cap)  # hard cap: text only, protects 10GB/mo
 
 def parse(xml_bytes):
     root = ET.fromstring(xml_bytes)
@@ -36,19 +36,63 @@ def parse(xml_bytes):
         out.append((g("guid") or g("link"), g("title"), g("link")))
     return out
 
+def fetch_epic():
+    """Epic Games Store: games free right now (public promotions API)."""
+    url = ("https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions"
+           "?locale=zh-CN&country=CN&allowCountries=CN")
+    data = json.loads(fetch(url))
+    out = []
+    for el in data["data"]["Catalog"]["searchStore"]["elements"]:
+        promos = (el.get("promotions") or {}).get("promotionalOffers") or []
+        free_now = any(
+            o.get("discountSetting", {}).get("discountPercentage") == 0
+            for group in promos for o in group.get("promotionalOffers", []))
+        if not free_now:
+            continue
+        slug = el.get("pageSlug") or el.get("urlSlug") or el.get("id")
+        out.append((f"epic:{el.get('id')}",
+                    f"限免游戏: {el.get('title')} (Epic)",
+                    f"https://store.epicgames.com/zh-CN/p/{slug}"))
+    return out
+
+def fetch_openrouter():
+    """OpenRouter: models whose prompt+completion price is 0 (public API)."""
+    data = json.loads(fetch("https://openrouter.ai/api/v1/models", cap=4_000_000))
+    out = []
+    for m in data.get("data", []):
+        p = m.get("pricing") or {}
+        try:
+            if float(p.get("prompt", 1)) == 0 and float(p.get("completion", 1)) == 0:
+                out.append((f"openrouter:{m['id']}",
+                            f"免费模型: {m['id']} (OpenRouter)",
+                            f"https://openrouter.ai/{m['id']}"))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+EXTRA_SOURCES = [("Epic", fetch_epic), ("OpenRouter", fetch_openrouter)]
+
 def poll_once():
     c, new = db(), []
+    def add(source, gid, title, link):
+        if not any(k.lower() in title.lower() for k in KEYWORDS):
+            return
+        cur = c.execute("INSERT OR IGNORE INTO items VALUES(?,?,?,?,?)",
+                        (gid, source, title, link, int(time.time())))
+        if cur.rowcount:
+            new.append({"source": source, "title": title, "link": link})
     for f in FEEDS:
         try:
             for gid, title, link in parse(fetch(f["url"])):
-                if not any(k.lower() in title.lower() for k in KEYWORDS):
-                    continue
-                cur = c.execute("INSERT OR IGNORE INTO items VALUES(?,?,?,?,?)",
-                                (gid, f["name"], title, link, int(time.time())))
-                if cur.rowcount:
-                    new.append({"source": f["name"], "title": title, "link": link})
+                add(f["name"], gid, title, link)
         except Exception as e:
             print(f"[{f['name']}] {type(e).__name__}: {e}", flush=True)
+    for name, fn in EXTRA_SOURCES:
+        try:
+            for gid, title, link in fn():
+                add(name, gid, title, link)
+        except Exception as e:
+            print(f"[{name}] {type(e).__name__}: {e}", flush=True)
     c.commit(); c.close()
     print(f"poll done, new={len(new)}", flush=True)
     return new
